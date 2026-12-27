@@ -429,6 +429,12 @@ class CampaignRun(CampaignEvent):
             elif self.campaign.is_in_auto_search_menu():
                 if self.can_use_auto_search_continue():
                     logger.info('In auto search menu, skip ensure_campaign_ui.')
+                    # Auto search disables event_pt_limit_triggered (oil_check=False),
+                    # so check event PT here: exit auto search to the event page, read PT,
+                    # stop if reached limit or re-enter the stage to continue auto search.
+                    if self.campaign.event_pt_limit_auto_search_check():
+                        logger.hr('Triggered stop condition: Event PT limit')
+                        break
                 else:
                     logger.info('In auto search menu, closing.')
                     # Because event_20240725 task balancer delete self.campaign.ensure_auto_search_exit()

@@ -378,7 +378,14 @@ class FastForwardHandler(AutoSearchHandler):
         if not self.map_is_auto_search:
             return False
         if not getattr(self, 'map_is_hard_mode', False):
-            return super().handle_auto_search_setting()
+            # rootfs 的 AutoSearchHandler 没有 handle_auto_search_setting（原版实现在 FastForwardHandler 中），
+            # 这里内联原版非困难模式的逻辑，避免 super() 找不到方法报 AttributeError。
+            logger.info('Auto search setting')
+            self.fleet_preparation_sidebar_ensure(3)
+            self.auto_search_setting_ensure(self.config.Fleet_FleetOrder)
+            if self.config.SUBMARINE:
+                self.auto_search_setting_ensure(self.config.Submarine_AutoSearchMode)
+            return True
 
         logger.info('Auto search setting (hard campaign)')
         setting = self.config.Fleet_FleetOrder

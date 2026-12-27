@@ -57,13 +57,10 @@ class CampaignEvent(CampaignStatus):
             logger.info(f'Reset event time limit')
             self.config.cross_set(keys='EventGeneral.EventGeneral.TimeLimit', value=DEFAULT_TIME)
 
-    def event_pt_limit_triggered(self):
+    def event_pt_limit_value(self):
         """
         Returns:
-            bool:
-
-        Pages:
-            in: page_event or page_sp
+            int: Event PT limit, 0 if not set or not applicable to the current task
         """
         # Some may use "100,000"
         limit = int(
@@ -72,10 +69,56 @@ class CampaignEvent(CampaignStatus):
         tasks = EVENTS + RAIDS + COALITIONS + GEMS_FARMINGS + HOSPITAL
         command = self.config.Scheduler_Command
         if limit <= 0 or command not in tasks:
-            return False
+            return 0
         if command in GEMS_FARMINGS and self.stage_is_main(self.config.Campaign_Name):
+            return 0
+        return limit
+
+    def event_pt_limit_triggered(self):
+        """
+        Returns:
+            bool:
+
+        Pages:
+            in: page_event or page_sp
+        """
+        limit = self.event_pt_limit_value()
+        if limit <= 0:
+            return False
+        tasks = EVENTS + RAIDS + COALITIONS + GEMS_FARMINGS + HOSPITAL
+
+        pt = self.get_event_pt()
+        logger.attr('Event_PT_limit', f'{pt}/{limit}')
+        if pt >= limit:
+            logger.hr(f'Reach event PT limit: {limit}')
+            self._disable_tasks(tasks)
+            return True
+        else:
             return False
 
+    def event_pt_limit_auto_search_check(self):
+        """
+        Check event PT limit while using auto search.
+
+        Called when a round of auto search has finished and the auto search menu is showing.
+        The event PT counter is only displayed on the event overview page (page_event),
+        so leave the auto search menu to the event page to read PT, then:
+            - PT reached limit: disable all event tasks, returns True
+            - else: returns False, caller re-enters the stage and restarts auto search
+
+        Returns:
+            bool: If event PT limit triggered
+        """
+        limit = self.event_pt_limit_value()
+        if limit <= 0:
+            return False
+
+        logger.info('Event PT check after auto search')
+        if not self.ensure_auto_search_exit():
+            logger.info('Event PT check skipped, auto search exit not performed')
+            return False
+
+        tasks = EVENTS + RAIDS + COALITIONS + GEMS_FARMINGS + HOSPITAL
         pt = self.get_event_pt()
         logger.attr('Event_PT_limit', f'{pt}/{limit}')
         if pt >= limit:
