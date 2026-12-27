@@ -1,0 +1,15 @@
+{
+  "rootfs_version": "0.1.0-x86_64",
+  "build_time_utc": "2026-12-25T06:40:27Z",
+  "alas_repo": "https://github.com/LmeSzinc/AzurLaneAutoScript.git",
+  "alas_commit": "7d6a415e3ef5ed049fd7024311c16158fcd2af28",
+  "arch": "x86_64",
+  "ocr_models": {
+    "det.onnx": "66c0f34caaf432553710fd9973a7134d8cf924db7109310c3d2562dcc39b209d",
+    "rec.onnx": "7dcf6298d77d2a6eb44c1ebeed990826ca895a9c68d955a3eace00763d052949",
+    "keys.txt": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d"
+  },
+  "python_version": "3.12.3",
+  "onnxruntime_version": "1.32.0",
+  "opencv_version": "5.1.0"
+}

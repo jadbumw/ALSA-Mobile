@@ -1,0 +1,40 @@
+.DS_Store
+/captures
+.externalNativeBuild
+local.properties
+*.jks
+*.b64
+.vscode/
+
+# Generated files
+bin/
+gen/
+out/
+
+# Gradle files
+.gradle/
+**/build/
+versionname.txt
+versioncode.txt
+**/.cxx/
+
+# Log Files
+*.log
+
+# IntelliJ
+*.iml
+.idea/
+
+# App Build
+/app/release
+/app/debug
+/gradle/gradle-daemon-jvm.properties
+
+# Rootfs archives are distributed via GitHub Releases (over GitHub's 100MB git file limit);
+# place downloaded rootfs.tar.xz under app/src/main/assets/rootfs/<abi>/ for local builds.
+app/src/main/assets/rootfs/**/rootfs.tar.xz
+/app/src/main/assets/rootfs/rootfs.tar.xz
+
+/.kotlin/
+__pycache__/
+*.py[cod]
