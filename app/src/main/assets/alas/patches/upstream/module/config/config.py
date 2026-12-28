@@ -64,6 +64,14 @@ class AzurLaneConfig(ConfigUpdater, ManualConfig, GeneratedConfig, ConfigWatcher
     # Class property
     is_hoarding_task = True
 
+    # [ALSA Mobile] Tasks that run with no fixed end and should always yield to any other pending task:
+    # - OpsiExplore: monthly exploration, runs until all zones are explored
+    # - OpsiHazard1Leveling: hazard level 1 leveling, runs until action points run out
+    # - OpsiMeowfficerFarming: meowfficer farming, runs until action points run out
+    # Campaign style tasks (Event / Main / Raid / ...) whose StopCondition.RunCount == 0
+    # (unlimited runs) are also treated as infinite tasks in `is_infinite_task()`.
+    INFINITE_PRIORITY_TASKS = ('OpsiExplore', 'OpsiHazard1Leveling', 'OpsiMeowfficerFarming')
+
     def __setattr__(self, key, value):
         if key in self.bound:
             path = self.bound[key]
@@ -201,6 +209,44 @@ class AzurLaneConfig(ConfigUpdater, ManualConfig, GeneratedConfig, ConfigWatcher
     def is_actual_task(self):
         return self.task.command.lower() not in ['alas', 'template']
 
+    def is_infinite_task(self, command):
+        """
+        [ALSA Mobile] Whether a task should be treated as an infinite task,
+        which runs continuously and should yield to any other pending task.
+
+        Args:
+            command (str): Task name, e.g. "Event", "OpsiExplore".
+
+        Returns:
+            bool:
+        """
+        if command in self.INFINITE_PRIORITY_TASKS:
+            return True
+        # Campaign style tasks with StopCondition.RunCount == 0 mean unlimited runs (无限刷图).
+        # `None` is returned for tasks without StopCondition config, which is not infinite.
+        run_count = deep_get(self.data, keys=f"{command}.StopCondition.RunCount", default=None)
+        return run_count == 0
+
+    def sort_pending_tasks(self, pending):
+        """
+        [ALSA Mobile] Keep SCHEDULER_PRIORITY order, but move infinite tasks to the end,
+        so they only run when no other task is pending.
+
+        Args:
+            pending (list[Function]): Pending tasks in SCHEDULER_PRIORITY order.
+
+        Returns:
+            list[Function]:
+        """
+        normal = []
+        infinite = []
+        for func in pending:
+            if self.is_infinite_task(func.command):
+                infinite.append(func)
+            else:
+                normal.append(func)
+        return normal + infinite
+
     def get_next_task(self):
         """
         Calculate tasks, set pending_task and waiting_task
@@ -226,6 +272,7 @@ class AzurLaneConfig(ConfigUpdater, ManualConfig, GeneratedConfig, ConfigWatcher
         f.load(self.SCHEDULER_PRIORITY)
         if pending:
             pending = f.apply(pending)
+            pending = self.sort_pending_tasks(pending)
         if waiting:
             waiting = f.apply(waiting)
             waiting = sorted(waiting, key=operator.attrgetter("next_run"))
