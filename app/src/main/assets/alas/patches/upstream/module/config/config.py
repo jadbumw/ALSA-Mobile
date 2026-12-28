@@ -72,6 +72,18 @@ class AzurLaneConfig(ConfigUpdater, ManualConfig, GeneratedConfig, ConfigWatcher
     # (unlimited runs) are also treated as infinite tasks in `is_infinite_task()`.
     INFINITE_PRIORITY_TASKS = ('OpsiExplore', 'OpsiHazard1Leveling', 'OpsiMeowfficerFarming')
 
+    # [ALSA Mobile] Priority tiers among infinite tasks, lower tier runs first:
+    # 1. unlimited main campaign runs (Main / Main2 / Main3), limited by ship mood
+    # 2. Operation Siren unlimited runs (OpsiExplore / OpsiHazard1Leveling / OpsiMeowfficerFarming),
+    #    limited by action points
+    # 3. other unlimited campaign runs (Event / Event2 / EventA-D / EventSp / Raid / ...),
+    #    e.g. event hard mode can keep swapping fleets and only costs oil
+    # Infinite tasks not listed in any tier fall into the last tier.
+    INFINITE_PRIORITY_TIERS = (
+        ('Main', 'Main2', 'Main3'),
+        ('OpsiExplore', 'OpsiHazard1Leveling', 'OpsiMeowfficerFarming'),
+    )
+
     def __setattr__(self, key, value):
         if key in self.bound:
             path = self.bound[key]
@@ -227,10 +239,27 @@ class AzurLaneConfig(ConfigUpdater, ManualConfig, GeneratedConfig, ConfigWatcher
         run_count = deep_get(self.data, keys=f"{command}.StopCondition.RunCount", default=None)
         return run_count == 0
 
+    def infinite_task_tier(self, command):
+        """
+        [ALSA Mobile] Priority tier among infinite tasks, lower value runs first.
+
+        Args:
+            command (str): Task name, e.g. "Main", "OpsiExplore", "Event".
+
+        Returns:
+            int: 1 for unlimited main campaign, 2 for Operation Siren, 3 for other infinite tasks.
+        """
+        for tier, commands in enumerate(self.INFINITE_PRIORITY_TIERS, start=1):
+            if command in commands:
+                return tier
+        return len(self.INFINITE_PRIORITY_TIERS) + 1
+
     def sort_pending_tasks(self, pending):
         """
         [ALSA Mobile] Keep SCHEDULER_PRIORITY order, but move infinite tasks to the end,
         so they only run when no other task is pending.
+        Within infinite tasks, order by `infinite_task_tier()`:
+        main campaign > Operation Siren > event campaign.
 
         Args:
             pending (list[Function]): Pending tasks in SCHEDULER_PRIORITY order.
@@ -245,6 +274,8 @@ class AzurLaneConfig(ConfigUpdater, ManualConfig, GeneratedConfig, ConfigWatcher
                 infinite.append(func)
             else:
                 normal.append(func)
+        # sorted() is stable, so tasks in the same tier keep SCHEDULER_PRIORITY order.
+        infinite = sorted(infinite, key=lambda func: self.infinite_task_tier(func.command))
         return normal + infinite
 
     def get_next_task(self):
