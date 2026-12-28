@@ -15,25 +15,29 @@
 
 ## 下载安装
 
-1. 前往本仓库的 [Releases](https://github.com/jadbumw/ALSA-Mobile/releases) 页面下载最新的 `ALAS-Mobile-*.apk`。
-2. 安装到 x86_64 安卓模拟器（已在 MuMu 模拟器验证），并安装、启动 [Shizuku](https://github.com/RikkaApps/Shizuku)（root 方式启动），在应用内完成授权。
+1. 前往本仓库的 [Releases](https://github.com/jadbumw/ALSA-Mobile/releases) 页面，按设备架构下载对应的 APK：
+   - 安卓手机（64 位 arm64）：`ALAS-Mobile-<版本>-arm64-v8a.apk`
+   - x86_64 安卓模拟器（已在 MuMu 模拟器验证）：`ALAS-Mobile-<版本>-x86_64.apk`
+2. 安装后安装、启动 [Shizuku](https://github.com/RikkaApps/Shizuku)（root 方式启动），在应用内完成授权。
 3. 首次启动会自动解压内置的 Linux rootfs 环境并部署 ALAS，请预留约 **2 GB** 存储空间。
 
 | 项 | 说明 |
 |---|---|
-| 系统 | Android（已在 MuMu 模拟器 x86_64 / Android 15 验证） |
+| 系统 | Android 9+（API 28+，仅 64 位）；x86_64 包已在 MuMu 模拟器（Android 15）验证 |
 | 特权 | Shizuku（root 启动） |
 | 游戏 | 《碧蓝航线》`com.bilibili.azurlane` |
-| APK 架构 | x86_64 |
+| APK 架构 | arm64-v8a（手机）/ x86_64（模拟器），按架构分别出包 |
+
+> `arm64-v8a` 包使用上游 ALAS-AOS 的 arm64 rootfs，已完成打包与安装兼容性校验（minSdk 28 / arm64-v8a native-code），尚未在 arm64 真机上完成完整挂机验证；如遇问题请带日志反馈。
 
 ## 从源码构建
 
 `app/src/main/jniLibs`（原生桥接库 `libbridge.so` / `liblauncher.so`）、`app/src/main/prootLibs`（proot 运行库）以及 `BUILD_MANIFEST` 均已包含在仓库中，可直接参与打包（无需本机 NDK）。
 
-由于 GitHub 单文件 100 MB 限制，`rootfs.tar.xz`（约 310 MB）通过 **Releases 附件**分发，不直接存放在 git 仓库中：
+由于 GitHub 单文件 100 MB 限制，`rootfs.tar.xz`（约 300 MB）通过 **Releases 附件**分发，不直接存放在 git 仓库中：
 
-1. 从对应 Release 下载 `rootfs-x86_64.tar.xz`，重命名为 `rootfs.tar.xz` 并放到：
-   `app/src/main/assets/rootfs/x86_64/rootfs.tar.xz`
+1. 按目标 ABI 从对应 Release 下载 `rootfs-<abi>.tar.xz`（`rootfs-arm64-v8a.tar.xz` 或 `rootfs-x86_64.tar.xz`），重命名为 `rootfs.tar.xz` 并放到：
+   `app/src/main/assets/rootfs/<abi>/rootfs.tar.xz`
    （同目录下的 `BUILD_MANIFEST` 已在仓库中，保持不动即可。）
 2. 准备 JDK 21 与 Android SDK，执行构建：
 
@@ -46,7 +50,8 @@ $env:JAVA_HOME = '<你的 JDK 21 路径>'
 
 - 产物路径：`app/build/outputs/apk/debug/app-debug.apk`。
 - 版本号由 git 生成：`versionCode` = 提交数，`versionName` = `git describe --tags`（在发布 tag 上时就是 tag 名）。
-- 当前发货 ABI 为 `x86_64`（见 `build-logic` 中的 `SHIPPED_ABIS`），无需准备 arm64 的 rootfs。
+- 发货 ABI 为 `arm64-v8a` 与 `x86_64`（见 `build-logic` 中的 `SHIPPED_ABIS`），发布包按架构分别打包（见 Releases 的命名）。
+- 只构单个 ABI 时可在 `local.properties` 写 `build.debugAbi=arm64-v8a`（或 `x86_64`）；若本机只放了一个 ABI 的 rootfs，打出的 APK 只含该架构内容，直接分享给对应架构设备即可。若两个 ABI 的 rootfs 都在，需出包后剔除另一个 ABI 的 rootfs 再对齐签名。
 
 ## 目录结构
 

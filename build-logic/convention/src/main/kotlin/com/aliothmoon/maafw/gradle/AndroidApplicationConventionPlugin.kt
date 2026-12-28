@@ -10,8 +10,12 @@ import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.register
 
-/** ABIs that ship; a debug build can narrow to one via build.debugAbi to save build time. ALAS Mobile targets x86_64 (MuMu emulator) with the bundled x86_64 Ubuntu rootfs. */
-private val SHIPPED_ABIS = listOf("x86_64")
+/**
+ * ABIs that ship; a debug build can narrow to one via build.debugAbi to save build time.
+ * ALAS Mobile ships one slim APK per ABI (arm64-v8a for phones, x86_64 for the MuMu emulator):
+ * each carries its own rootfs/libs, the other ABI's rootfs is stripped from the archive after build.
+ */
+private val SHIPPED_ABIS = listOf("arm64-v8a", "x86_64")
 
 /** The package every build sits under; a profile only appends to it, it never replaces it */
 private const val BASE_APPLICATION_ID = "com.alsamobile"
