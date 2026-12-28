@@ -123,6 +123,19 @@ class AzurLaneAutoScript:
             )
             exit(1)
         except Exception as e:
+            # [ALSA Mobile] 大世界 globe_enter 进入被锁（周边海域未压制 / 未解锁）的海域时会抛 OSExploreError。
+            # 上游只有 os_explore 捕获了它，其它大世界任务（OpsiObscure / OpsiStronghold / OpsiAbyssal ...）
+            # 都没捕获：异常一路冒泡到这里 exit(1) → 挂机进程自动重启 → 又选中同一个任务 → 再次崩溃，死循环。
+            # 这里统一兜底：把当前任务延迟到下一个服务器刷新（次日 00:00），调度继续往下走。
+            try:
+                from module.os.globe_operation import OSExploreError
+            except Exception:
+                OSExploreError = ()
+            if isinstance(e, OSExploreError):
+                logger.warning(f'{type(e).__name__}: {e}')
+                logger.warning('Target OS zone is locked, delay current task to next server update')
+                self.config.task_delay(server_update=True)
+                return False
             logger.exception(e)
             self.save_error_log()
             handle_notify(
@@ -422,6 +435,10 @@ class AzurLaneAutoScript:
     def island_order(self):
         from module.island.order import IslandOrder
         IslandOrder(config=self.config, device=self.device).run()
+
+    def island_transport(self):
+        from module.island.transport import IslandTransport
+        IslandTransport(config=self.config, device=self.device).run()
 
     def island_freebie(self):
         from module.island.freebie import IslandFreebie

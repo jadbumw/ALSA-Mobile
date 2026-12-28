@@ -250,6 +250,10 @@ class AzurLaneAutoScript:
         from module.freebies.freebies import Freebies
         Freebies(config=self.config, device=self.device).run()
 
+    def storage_oil(self):
+        from module.storage_oil.storage_oil import StorageOil
+        StorageOil(config=self.config, device=self.device).run()
+
     def minigame(self):
         from module.minigame.minigame import Minigame
         Minigame(config=self.config, device=self.device).run()
