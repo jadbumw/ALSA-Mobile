@@ -3,17 +3,22 @@
 Fleet rotation and auto formation for ALAS campaign tasks.
 
 Two modes are supported:
-- Backup fleets: before a campaign map is entered, predict emotion reduction for
-  the next map (ALAS native Emotion.check_reduce). If the active fleet would
-  fall below its configured Emotion Control limit, switch to the next eligible
-  fleet in Fleet_BackupFleets.
-- Auto formation (Farm mode on hard campaigns): Fleet_CrossFleet is the
-  standby cross-fleet support fleet. Fleet_BattleFleet is the battle fleet;
-  before sortie its lineup is filled with the game's Recommend button. When
-  its emotion is insufficient for the next map, or the game itself reports a
-  low-mood warning, the two roles are swapped: the low-mood battle fleet
-  becomes the standby cross-fleet support fleet and rests, while the other
-  fleet becomes the new battle fleet and is cleared + filled via Recommend.
+- Backup fleets (highest priority): before a campaign map is entered, predict
+  emotion reduction for the next map (ALAS native Emotion.check_reduce). If
+  the active fleet would fall below its configured Emotion Control limit,
+  switch the active role's fleet slot to the next eligible fleet in
+  Fleet_BackupFleets (e.g. "3,4,5": fleet 3 -> fleet 4 -> fleet 5). A low-mood
+  popup from the game also rotates to the next eligible slot. When
+  Fleet_BackupFleets is configured, this mode is used exclusively and the two
+  fleet roles are never swapped.
+- Auto formation (Farm mode on hard campaigns without Fleet_BackupFleets):
+  Fleet_CrossFleet is the standby cross-fleet support fleet. Fleet_BattleFleet
+  is the battle fleet; before sortie its lineup is filled with the game's
+  Recommend button. When its emotion is insufficient for the next map, or the
+  game itself reports a low-mood warning, the two roles are swapped: the
+  low-mood battle fleet becomes the standby cross-fleet support fleet and
+  rests, while the other fleet becomes the new battle fleet and is cleared +
+  filled via Recommend.
 
 State is persisted in the task's Storage.Storage dictionary, so values survive
 task restarts while inactive fleets recover naturally.
@@ -93,8 +98,18 @@ class FleetRotation:
         return 1
 
     @property
+    def backup_slots(self):
+        """Fleet slots listed in Fleet_BackupFleets, e.g. [3, 4, 5]."""
+        return self.parse_slots(getattr(self.config, 'Fleet_BackupFleets', '') or '')
+
+    @property
+    def backup_enabled(self):
+        """Fleet_BackupFleets rotation is configured and takes precedence."""
+        return bool(self.backup_slots)
+
+    @property
     def enabled(self):
-        return self.auto_enabled or bool(self.parse_slots(getattr(self.config, 'Fleet_BackupFleets', '') or ''))
+        return self.backup_enabled or self.auto_enabled
 
     # ------------------------------------------------------------------
     # Auto formation (game Recommend button)
@@ -128,13 +143,22 @@ class FleetRotation:
 
     @property
     def auto_enabled(self):
-        return self.auto_configured and campaign_is_hard(getattr(self.config, 'Campaign_Name', ''))
+        # Backup fleets take precedence: when Fleet_BackupFleets is configured
+        # (e.g. "3,4,5"), the task rotates fleet slots in that list and never
+        # swaps the two fleet roles via Recommend formation. Auto formation is
+        # only used on hard campaigns without a backup fleet list.
+        return (
+            not self.backup_enabled
+            and self.auto_configured
+            and campaign_is_hard(getattr(self.config, 'Campaign_Name', ''))
+        )
 
     @property
     def auto_invalid(self):
         """Farm mode on hard campaign but the selected fleets conflict/invalid."""
         return (
-            getattr(self.config, 'Fleet_BattleMode', 'farm') == 'farm'
+            not self.backup_enabled
+            and getattr(self.config, 'Fleet_BattleMode', 'farm') == 'farm'
             and campaign_is_hard(getattr(self.config, 'Campaign_Name', ''))
             and self.battle_role() == 0
         )
@@ -313,6 +337,26 @@ class FleetRotation:
         now = datetime.now().replace(microsecond=0)
         return self._switch_battle_fleet(now, reason)
 
+    def force_low_emotion_switch(self, reason='low_emotion_popup'):
+        """
+        The game itself reported a low-mood warning for the active fleet.
+        Cancel was already clicked by the caller.
+
+        - Backup fleets mode: the stored emotion of the current slot is
+          clamped below its limit and the rotation moves to the next eligible
+          slot in Fleet_BackupFleets (e.g. 3 -> 4 -> 5).
+        - Auto formation mode: swap the battle fleet to the other role.
+
+        Returns:
+            bool: True if switched.
+        """
+        if self.backup_enabled:
+            return self._prepare_backup((0, 0), forced=True, reason=reason)
+        if self.auto_enabled:
+            now = datetime.now().replace(microsecond=0)
+            return self._switch_battle_fleet(now, reason)
+        return False
+
     @staticmethod
     def _slot_attr(role):
         return f'Fleet_Fleet{role}'
@@ -382,6 +426,36 @@ class FleetRotation:
             'record': now_ts,
         }
 
+    def _ensure_standby_distinct(self, role, active_slot):
+        """
+        In all/standby orders the other role is only a standby fleet shown in
+        the fleet preparation page. Keep its slot different from the active
+        rotating slot, otherwise both fleet cards would select the same game
+        fleet. Mob+boss orders keep the other role as a fixed fighting fleet
+        and are never touched here.
+        """
+        order = getattr(self.config, 'Fleet_FleetOrder', '')
+        if order not in ('fleet1_all_fleet2_standby', 'fleet1_standby_fleet2_all'):
+            return
+        other = 3 - role
+        other_attr = self._slot_attr(other)
+        try:
+            other_slot = int(getattr(self.config, other_attr))
+        except (TypeError, ValueError):
+            other_slot = 0
+        if 1 <= other_slot <= 6 and other_slot != int(active_slot):
+            return
+        used = set(self.backup_slots)
+        used.add(int(active_slot))
+        for slot in range(6, 0, -1):
+            if slot not in used:
+                setattr(self.config, other_attr, int(slot))
+                logger.info(
+                    f'[FleetRotation] Standby fleet {other} slot {other_slot} conflicts with '
+                    f'active fleet {active_slot}, set standby fleet {other} to fleet {slot}'
+                )
+                return
+
     def _switch(self, role, fleet, state, old_slot, new_slot, new_value, now):
         """
         Apply a new fleet slot to config and make the role's Emotion record
@@ -390,6 +464,7 @@ class FleetRotation:
         now_ts = now.timestamp()
         self._save_slot_value(state, old_slot, fleet.current, now_ts)
         setattr(self.config, self._slot_attr(role), int(new_slot))
+        self._ensure_standby_distinct(role, new_slot)
         self.config.set_record(
             **{
                 self._emotion_value_attr(role): int(new_value),
@@ -409,16 +484,34 @@ class FleetRotation:
         Returns:
             bool: True if the active fleet slot was switched.
         """
+        if self.backup_enabled:
+            return self._prepare_backup(battle_reductions)
         if self.auto_enabled:
             return self._prepare_auto(battle_reductions)
+        return False
 
-        slots = self.parse_slots(getattr(self.config, 'Fleet_BackupFleets', '') or '')
+    def _prepare_backup(self, battle_reductions, forced=False, reason=None):
+        """
+        Rotate the active fleet role through Fleet_BackupFleets slots.
+
+        Args:
+            battle_reductions (tuple[int, int]): Expected emotion reduction
+                for fleet role 1 and 2.
+            forced (bool): True when the game itself reported a low-mood
+                warning for the current fleet, so the current slot must be
+                left even if its stored emotion looks sufficient.
+            reason (str): Log reason for forced switches.
+
+        Returns:
+            bool: True if the active fleet slot was switched.
+        """
+        slots = self.backup_slots
         if not slots:
             return False
 
         role = self.role()
-        expected = int(battle_reductions[role - 1])
-        if expected <= 0:
+        expected = int(battle_reductions[role - 1]) if battle_reductions else 0
+        if not forced and expected <= 0:
             # This role does not fight in the next map (e.g. single fleet mode
             # or a one-battle map where the mob fleet has 0 battles).
             return False
@@ -470,11 +563,17 @@ class FleetRotation:
             )
             return True
 
+        if forced:
+            # The game itself reported a low-mood warning for this fleet, so
+            # its stored emotion is outdated/too high. Clamp it below the
+            # limit so the selection below leaves this fleet slot.
+            fleet.current = min(int(fleet.current), int(fleet.limit) - 1)
+
         # Save current fleet's recovered value before checking next map.
         self._save_slot_value(state, current_slot, fleet.current, now_ts)
 
         # Current fleet can handle the next map without violating its limit.
-        if fleet.current - expected >= fleet.limit:
+        if not forced and fleet.current - expected >= fleet.limit:
             persist()
             return False
 
@@ -496,11 +595,18 @@ class FleetRotation:
             self._switch(role, fleet, state, current_slot, chosen, chosen_value, now)
             state['pending_exit'] = True
             persist()
-            logger.info(
-                f'[FleetRotation] Fleet {current_slot} emotion {old_value} cannot '
-                f'handle next map (limit {fleet.limit}, expected reduce {expected}), '
-                f'switch to fleet {chosen} (emotion {chosen_value})'
-            )
+            if forced:
+                logger.warning(
+                    f'[FleetRotation] {reason or "Low emotion popup"}: fleet {current_slot} '
+                    f'reported low emotion by game, switch to fleet {chosen} '
+                    f'(emotion {chosen_value})'
+                )
+            else:
+                logger.info(
+                    f'[FleetRotation] Fleet {current_slot} emotion {old_value} cannot '
+                    f'handle next map (limit {fleet.limit}, expected reduce {expected}), '
+                    f'switch to fleet {chosen} (emotion {chosen_value})'
+                )
             return True
 
         # All fleets in rotation would fall below the limit. Choose the fleet

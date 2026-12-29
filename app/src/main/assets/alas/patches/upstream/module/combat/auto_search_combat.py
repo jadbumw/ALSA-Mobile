@@ -36,16 +36,20 @@ class AutoSearchCombat(MapOperation, Combat, CampaignStatus):
 
     def _low_emotion_auto_refresh_enabled(self):
         rotation = getattr(getattr(self, 'emotion', None), 'rotation', None)
-        return bool(rotation and rotation.auto_enabled and not self.emotion.is_ignore)
+        return bool(rotation and rotation.enabled and not self.emotion.is_ignore)
 
     def handle_low_emotion_auto_refresh(self):
         """
         Handle the game's low-mood warning during auto search.
 
         Click Cancel (never Confirm, to avoid affinity loss), then switch the
-        battle fleet to the other fleet: the low-mood fleet rests as the
-        standby cross-fleet support fleet, the other fleet becomes the battle
-        fleet and will be refreshed via Recommend on the next run.
+        active fleet:
+        - Backup fleets mode: rotate to the next fleet slot in
+          Fleet_BackupFleets (e.g. 3 -> 4 -> 5).
+        - Auto formation mode: swap the battle fleet to the other role: the
+          low-mood fleet rests as the standby cross-fleet support fleet, the
+          other fleet becomes the battle fleet and will be refreshed via
+          Recommend on the next run.
 
         Returns:
             bool: If a low-mood popup was clicked
@@ -54,14 +58,17 @@ class AutoSearchCombat(MapOperation, Combat, CampaignStatus):
             return False
         if not self.handle_popup_cancel('LOW_EMOTION', interval=1):
             return False
-        logger.warning('[AutoFormation] Low emotion popup detected, clicked Cancel to avoid affinity loss')
-        self.emotion.rotation.auto_force_refresh('low_emotion_popup')
+        rotation = self.emotion.rotation
+        mode = 'FleetRotation' if getattr(rotation, 'backup_enabled', False) else 'AutoFormation'
+        logger.warning(f'[{mode}] Low emotion popup detected, clicked Cancel to avoid affinity loss')
+        rotation.force_low_emotion_switch('low_emotion_popup')
         return True
 
     def _leave_after_low_emotion(self):
         """
         Leave the current auto-search page after cancelling the low-mood popup,
-        so the next task run can re-enter hard fleet preparation and Recommend.
+        so the next task run can re-enter fleet preparation and use the newly
+        selected fleet slot (or Recommend on hard campaigns).
 
         If still in map, withdraw through the normal map UI (this raises
         CampaignEnd). If the popup was on the fleet preparation page, simply
@@ -76,12 +83,12 @@ class AutoSearchCombat(MapOperation, Combat, CampaignStatus):
                 self.withdraw()
                 return
             if self.appear(FLEET_PREPARATION, offset=(20, 50)):
-                logger.info('[AutoFormation] On hard fleet preparation after cancel, next run will Recommend')
+                logger.info('[FleetRotation] On fleet preparation after cancel, next run will use the switched fleet')
                 return
             if self.is_in_stage():
                 return
             if timeout.reached():
-                logger.warning('[AutoFormation] Page after cancelling low emotion popup not recognized, end task')
+                logger.warning('[FleetRotation] Page after cancelling low emotion popup not recognized, end task')
                 return
 
     def map_offensive_auto_search(self):
